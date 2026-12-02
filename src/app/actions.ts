@@ -50,6 +50,14 @@ export async function cancelBooking(form: FormData) {
 const shekelsToAgorot = (v: FormDataEntryValue | null) => Math.round(Number(v) * 100);
 const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
 
+/** Shared by publishing and editing. Returns an error message, or null when the prices are fine. */
+function priceError(hour: number, day: number): string | null {
+  if (!(hour >= 100 && hour <= 10000)) return "מחיר לשעה צריך להיות בין 1 ל-100 ₪.";
+  if (!(day >= 1000 && day <= 50000)) return "מחיר ליום צריך להיות בין 10 ל-500 ₪.";
+  if (day < hour) return "המחיר ליום לא יכול להיות נמוך מהמחיר לשעה.";
+  return null;
+}
+
 export async function createSpot(_: FormState, form: FormData): Promise<FormState> {
   if (!(await repo.currentUser())) redirect("/login?next=/host");
   const neighborhood = text(form, "neighborhood");
@@ -65,9 +73,8 @@ export async function createSpot(_: FormState, form: FormData): Promise<FormStat
   if (address.length < 4 || address.length > 200) return { error: "כתבו כתובת מלאה. היא תוצג רק לנהג שהזמין." };
   if (!isSpotType(spotType) || !isAccess(access)) return { error: "בחרו סוג חניה ואופן כניסה." };
   if (!isPreset(preset)) return { error: "בחרו מתי החניה פנויה." };
-  if (!(hour >= 100 && hour <= 10000)) return { error: "מחיר לשעה צריך להיות בין 1 ל-100 ₪." };
-  if (!(day >= 1000 && day <= 50000)) return { error: "מחיר ליום צריך להיות בין 10 ל-500 ₪." };
-  if (day < hour) return { error: "המחיר ליום לא יכול להיות נמוך מהמחיר לשעה." };
+  const badPrice = priceError(hour, day);
+  if (badPrice) return { error: badPrice };
   if (accessInstructions.length > 500 || description.length > 500) return { error: "הטקסט ארוך מדי. עד 500 תווים." };
   if (access === "code" && !accessInstructions) return { error: "בחרתם כניסה עם קוד. כתבו את הקוד בהוראות הכניסה, הוא יישלח רק לנהג שהזמין." };
   try {
@@ -104,6 +111,46 @@ export async function extendSpot(form: FormData) {
   revalidatePath("/");
   revalidatePath("/host");
   revalidatePath(`/spots/${id}`);
+}
+
+export async function updateSpot(_: FormState, form: FormData): Promise<FormState> {
+  if (!(await repo.currentUser())) redirect("/login?next=/host");
+  const id = String(form.get("id"));
+  const hour = shekelsToAgorot(form.get("priceHour"));
+  const day = shekelsToAgorot(form.get("priceDay"));
+  const description = text(form, "description");
+  const accessInstructions = text(form, "accessInstructions");
+  const badPrice = priceError(hour, day);
+  if (badPrice) return { error: badPrice };
+  if (accessInstructions.length > 500 || description.length > 500) return { error: "הטקסט ארוך מדי. עד 500 תווים." };
+  const spot = await repo.ownSpot(id);
+  if (!spot) return { error: ERROR_TEXT.not_owner };
+  if (spot.access === "code" && !accessInstructions) return { error: "לחניה הזו יש קוד לשער. השאירו אותו בהוראות הכניסה." };
+  try {
+    await repo.updateSpot(id, { priceHourAgorot: hour, priceDayAgorot: day, description, accessInstructions, hasEv: form.get("hasEv") === "on" });
+  } catch (e) {
+    const msg = repoMessage(e, "השמירה נכשלה. נסו שוב.");
+    if (msg) return { error: msg };
+    throw e;
+  }
+  revalidatePath("/");
+  revalidatePath("/host");
+  revalidatePath(`/spots/${id}`);
+  return { ok: "השינויים נשמרו. הזמנות קיימות נשארות במחיר שבו הוזמנו." };
+}
+
+export async function reviewBooking(form: FormData) {
+  const id = String(form.get("id"));
+  const rating = Number(form.get("rating"));
+  const comment = text(form, "comment").slice(0, 500);
+  try {
+    await repo.reviewBooking(id, rating, comment);
+  } catch (e) {
+    if (!(e instanceof RepoError)) throw e;
+    redirect(`/bookings?error=${encodeURIComponent(e.code)}`);
+  }
+  revalidatePath("/");
+  redirect("/bookings?reviewed=1");
 }
 
 export async function sendMagicLink(_: FormState, form: FormData): Promise<FormState> {

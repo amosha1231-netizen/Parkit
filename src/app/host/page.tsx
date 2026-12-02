@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { repo } from "@/lib/repo";
 import { shekels } from "@/lib/pricing";
+import { formatRating } from "@/lib/reviews";
 import { formatRange, isPreset, PRESET_LABEL, type Preset } from "@/lib/time";
 import { NEIGHBORHOODS } from "@/lib/neighborhoods";
 import { HostForm } from "@/components/HostForm";
@@ -45,7 +46,7 @@ export default async function HostPage() {
                 return (
                   <div key={s.id} className="card">
                     <Link href={`/spots/${s.id}`} className="card-link">
-                      <h3>{s.neighborhood}</h3>
+                      <h3>{s.neighborhood} {s.rating && <span className="stars">{formatRating(s.rating)}</span>}</h3>
                       <div className="meta">
                         {!s.active ? "מושהית, לא מוצגת במפה" : s.free[0] ? `פנוי הבא: ${formatRange(s.free[0])}` : "אין חלונות פנויים"}
                       </div>
@@ -55,6 +56,7 @@ export default async function HostPage() {
                     </Link>
                     <div className="price">{shekels(s.priceHourAgorot)}<small>לשעה</small></div>
                     <div className="row actions">
+                      <Link className="ghost" href={`/host/spots/${s.id}`}>עריכה</Link>
                       <form action={extendSpot}>
                         <input type="hidden" name="id" value={s.id} />
                         <input type="hidden" name="preset" value={preset} />

@@ -10,6 +10,8 @@ interface Props {
   priceHourAgorot: number;
   priceDayAgorot: number;
   free: { start: string; end: string }[];
+  /** Period picked in the search on the map page. */
+  initial?: { start: string; end: string };
 }
 
 function roundUpQuarter(d: Date) {
@@ -24,10 +26,14 @@ const DURATIONS: [number, string][] = [
   [24, "יממה"],
 ];
 
-export function BookingForm({ spotId, priceHourAgorot, priceDayAgorot, free }: Props) {
+export function BookingForm({ spotId, priceHourAgorot, priceDayAgorot, free, initial }: Props) {
   const first = free[0];
-  const initialStart = roundUpQuarter(new Date(Math.max(Date.now(), new Date(first.start).getTime())));
-  const initialEnd = new Date(Math.min(initialStart.getTime() + 2 * 3600000, new Date(first.end).getTime()));
+  const initialStart = initial
+    ? new Date(Math.max(roundUpQuarter(new Date()).getTime(), new Date(initial.start).getTime()))
+    : roundUpQuarter(new Date(Math.max(Date.now(), new Date(first.start).getTime())));
+  const initialEnd = initial
+    ? new Date(initial.end)
+    : new Date(Math.min(initialStart.getTime() + 2 * 3600000, new Date(first.end).getTime()));
   const [start, setStart] = useState(toJerusalemInput(initialStart));
   const [end, setEnd] = useState(toJerusalemInput(initialEnd));
   const [state, action, pending] = useActionState<FormState, FormData>(bookSpot, {});

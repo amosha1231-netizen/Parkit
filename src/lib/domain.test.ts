@@ -83,3 +83,40 @@ test("plates are normalized to the Israeli format", () => {
   assert.equal(normalizePlate("12345"), null);
   assert.equal(normalizePlate("12a4567"), null);
 });
+
+test("search keeps only spots free for the whole period and prices it", async () => {
+  const { spotsForPeriod } = await import("./search.ts");
+  const base = {
+    ownerId: "h", neighborhood: "x", lat: 0, lng: 0, spotType: "open", access: "open", hasEv: false,
+    description: null, active: true, schedule: null, rating: null, priceHourAgorot: 1000, priceDayAgorot: 6000,
+  } as const;
+  const spots = [
+    { ...base, id: "a", free: [{ start: d("2026-10-22T08:00Z"), end: d("2026-10-22T18:00Z") }] },
+    { ...base, id: "b", free: [{ start: d("2026-10-22T08:00Z"), end: d("2026-10-22T10:00Z") }] },
+  ];
+  const found = spotsForPeriod(spots, { start: d("2026-10-22T09:00Z"), end: d("2026-10-22T12:00Z") });
+  assert.deepEqual(found.map((f) => f.spot.id), ["a"]);
+  assert.equal(found[0].total, 3000 + 450);
+});
+
+test("search period from a link must be valid and not already over", async () => {
+  const { periodFromParams } = await import("./search.ts");
+  const now = d("2026-10-22T10:00Z");
+  assert.deepEqual(periodFromParams("2026-10-22T11:00Z", "2026-10-22T13:00Z", now), { start: d("2026-10-22T11:00Z"), end: d("2026-10-22T13:00Z") });
+  assert.equal(periodFromParams("2026-10-22T13:00Z", "2026-10-22T11:00Z", now), null);
+  assert.equal(periodFromParams("2026-10-22T07:00Z", "2026-10-22T09:00Z", now), null);
+  assert.equal(periodFromParams("nonsense", "2026-10-22T13:00Z", now), null);
+  assert.equal(periodFromParams(undefined, undefined, now), null);
+});
+
+test("ratings average to one decimal and only finished bookings can be rated once", async () => {
+  const { summarize, canReview, isValidRating } = await import("./reviews.ts");
+  assert.equal(summarize([]), null);
+  assert.deepEqual(summarize([5, 4, 4]), { avg: 4.3, count: 3 });
+  const now = d("2026-10-22T10:00Z");
+  assert.ok(canReview({ status: "confirmed", end: d("2026-10-22T09:00Z"), myRating: null }, now));
+  assert.ok(!canReview({ status: "confirmed", end: d("2026-10-22T11:00Z"), myRating: null }, now));
+  assert.ok(!canReview({ status: "cancelled", end: d("2026-10-22T09:00Z"), myRating: null }, now));
+  assert.ok(!canReview({ status: "confirmed", end: d("2026-10-22T09:00Z"), myRating: 4 }, now));
+  assert.ok(isValidRating(5) && !isValidRating(0) && !isValidRating(3.5) && !isValidRating(NaN));
+});

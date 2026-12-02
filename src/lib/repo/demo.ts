@@ -3,6 +3,7 @@
 import { quote } from "../pricing";
 import { covers, extensionWindows, freeWindows, presetWindows, type Preset } from "../time";
 import { NEIGHBORHOODS, publicPin } from "../neighborhoods";
+import { canReview, isValidRating, summarize } from "../reviews";
 import type { Booking, HostBooking, NewSpotInput, Spot, SpotWithAvailability, Window } from "../types";
 import { CANCEL_CUTOFF_MS, RepoError, type Repo } from "./types";
 
@@ -20,8 +21,17 @@ interface StoredBooking {
   status: "confirmed" | "cancelled";
 }
 
+interface StoredReview {
+  bookingId: string;
+  spotId: string;
+  rating: number;
+  comment: string | null;
+  createdAt: Date;
+}
+
 interface Store {
   spots: Spot[];
+  reviews: StoredReview[];
   secrets: Map<string, { address: string; accessInstructions: string }>;
   availability: Map<string, Window[]>;
   bookings: StoredBooking[];
@@ -39,11 +49,11 @@ function seed(): Store {
     ["מונטיפיורי (ליד איכילוב)", "ויצמן 20", "covered", "code", false, 1300, 7000, "weekdays", "שלוש דקות מאיכילוב."],
     ["נווה צדק", "שבזי 50", "open", "open", false, 1500, 8000, "weekend", null],
   ];
-  const store: Store = { spots: [], secrets: new Map(), availability: new Map(), bookings: [] };
+  const store: Store = { spots: [], reviews: [], secrets: new Map(), availability: new Map(), bookings: [] };
   rows.forEach(([hood, address, spotType, access, hasEv, hour, day, preset, description], i) => {
     const id = `demo-${i + 1}`;
     const [lat, lng] = NEIGHBORHOODS[hood];
-    store.spots.push({ id, ownerId: `host-${i + 1}`, neighborhood: hood, lat, lng, spotType, access, hasEv, priceHourAgorot: hour, priceDayAgorot: day, description, active: true, schedule: preset });
+    store.spots.push({ id, ownerId: `host-${i + 1}`, neighborhood: hood, lat, lng, spotType, access, hasEv, priceHourAgorot: hour, priceDayAgorot: day, description, active: true, schedule: preset, rating: null });
     store.secrets.set(id, { address: `${address}, תל אביב`, accessInstructions: access === "code" ? "קוד לשער: 4821#. חניה מספר 7." : "" });
     store.availability.set(id, presetWindows(preset, now));
   });
@@ -57,6 +67,19 @@ function seed(): Store {
     const q = quote(mine.priceHourAgorot, mine.priceDayAgorot, start, end);
     store.bookings.push({ id: "b-seed", spotId: mine.id, driverId: "driver-2", start, end, plate: "12-345-67", priceAgorot: q.price, feeAgorot: q.fee, status: "confirmed" });
   }
+  // A few reviews from earlier drivers, and one finished booking the demo user can still rate.
+  const seedReviews: [number, number, string | null][] = [
+    [0, 5, "נכנסתי בלי בעיה, חניה רחבה."], [0, 4, null], [1, 5, "השער נפתח מהטלפון תוך שנייה."],
+    [2, 4, "קצת צפוף אבל במחיר מעולה."], [4, 5, null], [4, 5, "מושלם להופעה בפארק."],
+  ];
+  seedReviews.forEach(([i, rating, comment], n) =>
+    store.reviews.push({ bookingId: `seed-r${n}`, spotId: store.spots[i].id, rating, comment, createdAt: new Date(now.getTime() - (n + 2) * 86400000) }),
+  );
+  const pastSpot = store.spots[1];
+  const pastStart = new Date(now.getTime() - 3 * 86400000);
+  const pastEnd = new Date(pastStart.getTime() + 4 * 3600000);
+  const pq = quote(pastSpot.priceHourAgorot, pastSpot.priceDayAgorot, pastStart, pastEnd);
+  store.bookings.push({ id: "b-past", spotId: pastSpot.id, driverId: DEMO_USER.id, start: pastStart, end: pastEnd, plate: "12-345-67", priceAgorot: pq.price, feeAgorot: pq.fee, status: "confirmed" });
   return store;
 }
 
@@ -65,7 +88,8 @@ const store = (g.__parkitDemo ??= seed());
 
 function withFree(s: Spot): SpotWithAvailability {
   const busy = store.bookings.filter((b) => b.spotId === s.id && b.status === "confirmed");
-  return { ...s, free: freeWindows(store.availability.get(s.id) ?? [], busy, new Date()) };
+  const rating = summarize(store.reviews.filter((r) => r.spotId === s.id).map((r) => r.rating));
+  return { ...s, rating, free: freeWindows(store.availability.get(s.id) ?? [], busy, new Date()) };
 }
 
 function ownSpot(id: string): Spot {
@@ -97,7 +121,7 @@ export const demoRepo: Repo = {
       id, ownerId: DEMO_USER.id, neighborhood: input.neighborhood, lat, lng,
       spotType: input.spotType, access: input.access, hasEv: input.hasEv,
       priceHourAgorot: input.priceHourAgorot, priceDayAgorot: input.priceDayAgorot,
-      description: input.description || null, active: true, schedule: input.schedule,
+      description: input.description || null, active: true, schedule: input.schedule, rating: null,
     });
     store.secrets.set(id, { address: input.address, accessInstructions: input.accessInstructions });
     store.availability.set(id, input.windows);
@@ -130,6 +154,7 @@ export const demoRepo: Repo = {
           neighborhood: s.neighborhood, access: s.access,
           address: visible ? secret?.address ?? null : null,
           accessInstructions: visible ? secret?.accessInstructions || null : null,
+          myRating: store.reviews.find((r) => r.bookingId === b.id)?.rating ?? null,
         };
       });
   },
@@ -156,5 +181,36 @@ export const demoRepo: Repo = {
     ownSpot(id).schedule = preset;
     const existing = store.availability.get(id) ?? [];
     store.availability.set(id, [...existing, ...extensionWindows(preset, existing, new Date())]);
+  },
+  async ownSpot(id) {
+    const s = store.spots.find((x) => x.id === id && x.ownerId === DEMO_USER.id);
+    if (!s) return null;
+    const secret = store.secrets.get(id);
+    return { ...withFree(s), address: secret?.address ?? "", accessInstructions: secret?.accessInstructions || null };
+  },
+  async updateSpot(id, patch) {
+    const s = ownSpot(id);
+    Object.assign(s, {
+      priceHourAgorot: patch.priceHourAgorot, priceDayAgorot: patch.priceDayAgorot,
+      description: patch.description || null, hasEv: patch.hasEv,
+    });
+    const secret = store.secrets.get(id);
+    if (secret) secret.accessInstructions = patch.accessInstructions;
+  },
+  async reviews(spotId) {
+    return store.reviews
+      .filter((r) => r.spotId === spotId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, 20)
+      .map(({ rating, comment, createdAt }) => ({ rating, comment, createdAt }));
+  },
+  async reviewBooking(bookingId, rating, comment) {
+    if (!isValidRating(rating)) throw new RepoError("invalid_rating");
+    const b = store.bookings.find((x) => x.id === bookingId && x.driverId === DEMO_USER.id && x.status === "confirmed");
+    if (!b) throw new RepoError("booking_not_found");
+    const myRating = store.reviews.find((r) => r.bookingId === bookingId)?.rating ?? null;
+    if (myRating != null) throw new RepoError("already_reviewed");
+    if (!canReview({ ...b, myRating })) throw new RepoError("not_finished");
+    store.reviews.push({ bookingId, spotId: b.spotId, rating, comment: comment || null, createdAt: new Date() });
   },
 };

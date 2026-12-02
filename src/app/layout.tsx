@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { Assistant, Secular_One } from "next/font/google";
 import { repo } from "@/lib/repo";
@@ -12,6 +12,20 @@ const display = Secular_One({ variable: "--font-display", weight: "400", subsets
 export const metadata: Metadata = {
   title: "Parkit · חניות פרטיות לפי שעה",
   description: "השכירו את החניה שלכם בשעות שהיא ריקה, או מצאו חניה פרטית בתל אביב.",
+  appleWebApp: { capable: true, title: "Parkit", statusBarStyle: "default" },
+  openGraph: {
+    title: "Parkit · חניות פרטיות לפי שעה",
+    description: "השכירו את החניה שלכם בשעות שהיא ריקה, או מצאו חניה פרטית בתל אביב.",
+    locale: "he_IL",
+    type: "website",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#1d4fd8" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f141b" },
+  ],
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

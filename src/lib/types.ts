@@ -17,6 +17,34 @@ export interface Spot {
   active: boolean;
   /** The weekly pattern the host picked, used to extend availability. Null for older spots. */
   schedule: string | null;
+  /** Average driver rating, or null before the first review. */
+  rating: Rating | null;
+}
+
+export interface Rating {
+  avg: number;
+  count: number;
+}
+
+export interface Review {
+  rating: number;
+  comment: string | null;
+  createdAt: Date;
+}
+
+/** Fields a host can change after publishing. */
+export interface SpotUpdate {
+  priceHourAgorot: number;
+  priceDayAgorot: number;
+  description: string;
+  accessInstructions: string;
+  hasEv: boolean;
+}
+
+/** A spot as its owner sees it, including the private details. */
+export interface OwnSpot extends SpotWithAvailability {
+  address: string;
+  accessInstructions: string | null;
 }
 
 export interface Window {
@@ -43,6 +71,8 @@ export interface Booking {
   /** Present only while the viewer is allowed to see it. */
   address: string | null;
   accessInstructions: string | null;
+  /** The driver's rating of this booking, once given. */
+  myRating: number | null;
 }
 
 /** A booking on one of the viewer's own spots. */

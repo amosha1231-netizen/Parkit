@@ -1,7 +1,7 @@
 import { supabaseServer } from "../supabase/server";
 import { extensionWindows, freeWindows } from "../time";
 import { publicPin } from "../neighborhoods";
-import type { Booking, HostBooking, Spot, SpotWithAvailability, Window } from "../types";
+import type { Booking, HostBooking, Rating, Spot, SpotWithAvailability, Window } from "../types";
 import { ERROR_TEXT, RepoError, type Repo } from "./types";
 
 interface SpotRow {
@@ -36,12 +36,12 @@ function repoError(error: { message: string }): RepoError {
   return new RepoError(code ?? error.message);
 }
 
-function toSpot(r: SpotRow): Spot {
+function toSpot(r: SpotRow, rating: Rating | null = null): Spot {
   return {
     id: r.id, ownerId: r.owner_id, neighborhood: r.neighborhood, lat: r.lat, lng: r.lng,
     spotType: r.spot_type, access: r.access, hasEv: r.has_ev,
     priceHourAgorot: r.price_hour_agorot, priceDayAgorot: r.price_day_agorot, description: r.description,
-    active: r.active, schedule: r.schedule,
+    active: r.active, schedule: r.schedule, rating,
   };
 }
 
@@ -52,13 +52,18 @@ async function attachFree(rows: SpotRow[]): Promise<SpotWithAvailability[]> {
   const sb = await supabaseServer();
   const ids = rows.map((r) => r.id);
   const nowIso = new Date().toISOString();
-  const [{ data: avail }, { data: busy }] = await Promise.all([
+  const [{ data: avail }, { data: busy }, { data: ratings }] = await Promise.all([
     sb.from("availability").select("spot_id, period").in("spot_id", ids).filter("period", "ov", `[${nowIso},infinity)`),
     sb.from("busy_periods").select("spot_id, period").in("spot_id", ids).filter("period", "ov", `[${nowIso},infinity)`),
+    sb.from("spot_ratings").select("spot_id, avg, count").in("spot_id", ids),
   ]);
   const by = (list: { spot_id: string; period: string }[] | null, id: string) =>
     (list ?? []).filter((x) => x.spot_id === id).map((x) => parseRange(x.period));
-  return rows.map((r) => ({ ...toSpot(r), free: freeWindows(by(avail, r.id), by(busy, r.id), new Date()) }));
+  const ratingOf = (id: string): Rating | null => {
+    const r = (ratings ?? []).find((x) => x.spot_id === id);
+    return r ? { avg: Number(r.avg), count: Number(r.count) } : null;
+  };
+  return rows.map((r) => ({ ...toSpot(r, ratingOf(r.id)), free: freeWindows(by(avail, r.id), by(busy, r.id), new Date()) }));
 }
 
 export const supabaseRepo: Repo = {
@@ -112,13 +117,14 @@ export const supabaseRepo: Repo = {
     const sb = await supabaseServer();
     const { data, error } = await sb
       .from("bookings")
-      .select("id, spot_id, period, plate, price_agorot, fee_agorot, status, spots(neighborhood, access, spot_secrets(address, access_instructions))")
+      .select("id, spot_id, period, plate, price_agorot, fee_agorot, status, reviews(rating), spots(neighborhood, access, spot_secrets(address, access_instructions))")
       .eq("driver_id", user.id)
       .order("created_at", { ascending: false });
     if (error) throw error;
     type Row = {
       id: string; spot_id: string; period: string; plate: string; price_agorot: number; fee_agorot: number;
       status: Booking["status"];
+      reviews: { rating: number } | { rating: number }[] | null;
       spots: { neighborhood: string; access: Booking["access"]; spot_secrets: { address: string; access_instructions: string | null } | null } | null;
     };
     return (data as unknown as Row[]).map((r) => {
@@ -129,6 +135,7 @@ export const supabaseRepo: Repo = {
         priceAgorot: r.price_agorot, feeAgorot: r.fee_agorot, status: r.status,
         neighborhood: r.spots?.neighborhood ?? "", access: r.spots?.access ?? "open",
         address: secret?.address ?? null, accessInstructions: secret?.access_instructions ?? null,
+        myRating: (Array.isArray(r.reviews) ? r.reviews[0] : r.reviews)?.rating ?? null,
       };
     });
   },
@@ -178,5 +185,44 @@ export const supabaseRepo: Repo = {
     if (updateError) throw updateError;
     const ins = await sb.from("availability").insert(windows.map((w) => ({ spot_id: id, period: toRange(w) })));
     if (ins.error) throw ins.error.code === "42501" ? new RepoError("not_owner") : ins.error;
+  },
+  async ownSpot(id) {
+    const user = await this.currentUser();
+    if (!user) return null;
+    const sb = await supabaseServer();
+    const { data } = await sb
+      .from("spots")
+      .select(`${SPOT_COLUMNS}, spot_secrets(address, access_instructions)`)
+      .eq("id", id)
+      .eq("owner_id", user.id)
+      .maybeSingle();
+    if (!data) return null;
+    const row = data as unknown as SpotRow & { spot_secrets: { address: string; access_instructions: string | null } | null };
+    const [spot] = await attachFree([row]);
+    return { ...spot, address: row.spot_secrets?.address ?? "", accessInstructions: row.spot_secrets?.access_instructions ?? null };
+  },
+  async updateSpot(id, patch) {
+    const sb = await supabaseServer();
+    const { error } = await sb.rpc("update_spot", {
+      p_spot: id, p_price_hour: patch.priceHourAgorot, p_price_day: patch.priceDayAgorot,
+      p_description: patch.description, p_access_instructions: patch.accessInstructions, p_has_ev: patch.hasEv,
+    });
+    if (error) throw repoError(error);
+  },
+  async reviews(spotId) {
+    const sb = await supabaseServer();
+    const { data, error } = await sb
+      .from("public_reviews")
+      .select("rating, comment, created_at")
+      .eq("spot_id", spotId)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    if (error) throw error;
+    return (data ?? []).map((r) => ({ rating: r.rating, comment: r.comment, createdAt: new Date(r.created_at) }));
+  },
+  async reviewBooking(bookingId, rating, comment) {
+    const sb = await supabaseServer();
+    const { error } = await sb.rpc("review_booking", { p_booking: bookingId, p_rating: rating, p_comment: comment });
+    if (error) throw repoError(error);
   },
 };

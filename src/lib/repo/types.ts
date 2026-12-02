@@ -1,5 +1,5 @@
 import type { Preset } from "../time";
-import type { Booking, HostBooking, NewSpotInput, SpotWithAvailability } from "../types";
+import type { Booking, HostBooking, NewSpotInput, OwnSpot, Review, SpotUpdate, SpotWithAvailability } from "../types";
 
 export type BookingErrorCode =
   | "not_authenticated"
@@ -10,7 +10,10 @@ export type BookingErrorCode =
   | "already_booked"
   | "too_late_to_cancel"
   | "booking_not_found"
-  | "not_owner";
+  | "not_owner"
+  | "not_finished"
+  | "already_reviewed"
+  | "invalid_rating";
 
 export class RepoError extends Error {
   constructor(public code: BookingErrorCode | string) {
@@ -28,6 +31,9 @@ export const ERROR_TEXT: Record<BookingErrorCode, string> = {
   too_late_to_cancel: "אפשר לבטל רק עד שעה לפני תחילת ההזמנה.",
   booking_not_found: "ההזמנה לא נמצאה או שכבר בוטלה.",
   not_owner: "רק בעל החניה יכול לשנות אותה.",
+  not_finished: "אפשר לדרג רק אחרי שההזמנה הסתיימה.",
+  already_reviewed: "כבר דירגתם את ההזמנה הזו. תודה!",
+  invalid_rating: "בחרו דירוג בין 1 ל-5 כוכבים.",
 };
 
 /** Drivers can cancel up to this long before the booking starts. Keep in sync with cancel_booking() in SQL. */
@@ -53,4 +59,11 @@ export interface Repo {
   setSpotActive(id: string, active: boolean): Promise<void>;
   /** Adds two more weeks of the given pattern after the spot's last availability window. */
   extendAvailability(id: string, preset: Preset): Promise<void>;
+  /** One of the current user's spots with its private details, or null if it is not theirs. */
+  ownSpot(id: string): Promise<OwnSpot | null>;
+  updateSpot(id: string, patch: SpotUpdate): Promise<void>;
+  /** Newest reviews of a spot. Reviewer identity is never exposed. */
+  reviews(spotId: string): Promise<Review[]>;
+  /** Driver rates a booking that has ended. One review per booking. */
+  reviewBooking(bookingId: string, rating: number, comment: string): Promise<void>;
 }
