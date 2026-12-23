@@ -11,7 +11,7 @@ import { safePath } from "@/lib/safe-path";
 import { isPreset, presetWindows } from "@/lib/time";
 import { isAccess, isSpotType } from "@/lib/types";
 
-export type FormState = { error?: string; ok?: string };
+export type FormState = { error?: string; ok?: string; email?: string };
 
 const repoMessage = (e: unknown, fallback: string) =>
   e instanceof RepoError ? ERROR_TEXT[e.code as BookingErrorCode] ?? fallback : null;
@@ -165,7 +165,34 @@ export async function sendMagicLink(_: FormState, form: FormData): Promise<FormS
     options: { emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}` },
   });
   if (error) return { error: "לא הצלחנו לשלוח מייל. נסו שוב בעוד דקה." };
-  return { ok: `שלחנו קישור כניסה ל-${email}. אפשר לסגור את הלשונית הזו.` };
+  return { ok: `שלחנו מייל ל-${email}. הקלידו כאן את הקוד שבו, או לחצו על הקישור.`, email };
+}
+
+// The emailed code signs people in inside the iOS and Android apps, where a magic
+// link would open in the phone's browser and leave the app signed out.
+export async function verifyEmailCode(_: FormState, form: FormData): Promise<FormState> {
+  const email = text(form, "email");
+  const token = text(form, "code").replace(/\s/g, "");
+  const next = safePath(String(form.get("next") || "/"));
+  if (!/^\d{6,10}$/.test(token)) return { error: "הקוד מורכב מספרות בלבד, כמו שמופיע במייל.", email };
+  const sb = await supabaseServer();
+  const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
+  if (error) return { error: "הקוד שגוי או שפג תוקפו. בקשו קוד חדש.", email };
+  redirect(next);
+}
+
+/** Apple and Google require apps with sign-up to let people delete their account in the app. */
+export async function deleteAccount(_: FormState, form: FormData): Promise<FormState> {
+  if (text(form, "confirm") !== "מחיקה") return { error: "כדי לאשר, הקלידו את המילה מחיקה." };
+  try {
+    await repo.deleteAccount();
+  } catch (e) {
+    const fallback = "לא הצלחנו למחוק את החשבון. נסו שוב מאוחר יותר.";
+    return { error: repoMessage(e, fallback) ?? fallback };
+  }
+  const sb = await supabaseServer();
+  await sb.auth.signOut();
+  redirect("/?deleted=1");
 }
 
 export async function signOut() {

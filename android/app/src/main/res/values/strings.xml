@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Parkit</string>
+    <string name="title_activity_main">Parkit</string>
+    <string name="package_name">com.parkit.telaviv</string>
+    <string name="custom_url_scheme">com.parkit.telaviv</string>
+</resources>

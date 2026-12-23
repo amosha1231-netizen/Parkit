@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Parkit · אין חיבור</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, -apple-system, sans-serif; background: #eef1f5; color: #0f141b; text-align: center; padding: 24px; box-sizing: border-box; }
+  .logo { width: 72px; height: 72px; border-radius: 18px; background: #1d4fd8; color: #fff; font: 700 40px/72px system-ui; margin: 0 auto 16px; }
+  p { color: #4b5563; max-width: 320px; margin: 8px auto 20px; }
+  button { font: inherit; font-weight: 600; background: #1d4fd8; color: #fff; border: 0; border-radius: 12px; padding: 12px 28px; }
+</style>
+</head>
+<body>
+  <main>
+    <div class="logo">P</div>
+    <h1>אין חיבור לאינטרנט</h1>
+    <p>Parkit צריכה חיבור כדי להציג חניות פנויות ולשמור הזמנות. בדקו את החיבור ונסו שוב.</p>
+    <button type="button" onclick="history.length > 1 ? history.back() : location.reload()">נסו שוב</button>
+  </main>
+</body>
+</html>

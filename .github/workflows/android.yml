@@ -1,0 +1,60 @@
+name: Android app
+
+# Builds the Android app around the live site.
+# Needs the repository variable PARKIT_APP_URL (Settings > Secrets and variables > Actions > Variables).
+# For a Google Play upload bundle, also add the secrets ANDROID_KEYSTORE_BASE64,
+# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["android/**", "capacitor.config.ts", "mobile/**", "package.json", ".github/workflows/android.yml"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PARKIT_APP_URL: ${{ vars.PARKIT_APP_URL }}
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Check the site address is set
+        run: |
+          if [ -z "$PARKIT_APP_URL" ]; then
+            echo "::error::Set the repository variable PARKIT_APP_URL to the live site, for example https://parkit.vercel.app"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npx cap sync android
+      - name: Debug APK (install on a phone to test)
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parkit-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Signed bundle for Google Play
+        if: ${{ env.HAS_KEY == 'true' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/upload.jks" ./gradlew bundleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('android/app/build/outputs/bundle/release/*.aab') != '' }}
+        with:
+          name: parkit-play-bundle
+          path: android/app/build/outputs/bundle/release/app-release.aab

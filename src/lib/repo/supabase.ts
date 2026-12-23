@@ -225,4 +225,9 @@ export const supabaseRepo: Repo = {
     const { error } = await sb.rpc("review_booking", { p_booking: bookingId, p_rating: rating, p_comment: comment });
     if (error) throw repoError(error);
   },
+  async deleteAccount() {
+    const sb = await supabaseServer();
+    const { error } = await sb.rpc("delete_my_account");
+    if (error) throw repoError(error);
+  },
 };

@@ -43,7 +43,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               <span className="meta">מצב הדגמה · הנתונים מתאפסים בכל הפעלה</span>
             ) : user ? (
               <form action={signOut}>
-                <span className="meta">{user.email} · </span>
+                <Link className="meta" href="/account">{user.email}</Link>
+                <span className="meta"> · </span>
                 <button className="ghost" type="submit">התנתקות</button>
               </form>
             ) : (
@@ -53,6 +54,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <div className="curb" aria-hidden="true" />
           <Nav />
           {children}
+          <footer className="footer">
+            <Link href="/privacy">מדיניות פרטיות</Link>
+            {user && <Link href="/account">החשבון שלי</Link>}
+          </footer>
         </div>
       </body>
     </html>

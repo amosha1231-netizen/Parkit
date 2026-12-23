@@ -213,4 +213,8 @@ export const demoRepo: Repo = {
     if (!canReview({ ...b, myRating })) throw new RepoError("not_finished");
     store.reviews.push({ bookingId, spotId: b.spotId, rating, comment: comment || null, createdAt: new Date() });
   },
+  async deleteAccount() {
+    // The demo user is built in and comes back on every start, so there is nothing to delete.
+    throw new RepoError("demo_mode");
+  },
 };
