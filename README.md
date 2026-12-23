@@ -52,3 +52,7 @@ npm run build
 - `src/lib/pricing.ts` חישוב מחיר. חייב להתאים ל-`quote_agorot` ב-SQL.
 - `src/lib/time.ts` חלונות זמינות ואזור זמן ירושלים.
 - `supabase/migrations/` סכמה, RLS ופונקציית `book_spot`.
+
+## Mobile apps
+
+iOS and Android apps wrap the live site with Capacitor. See [docs/MOBILE.md](docs/MOBILE.md) for building and store submission.
